@@ -5,7 +5,7 @@
 // - 取ったものは版ごとに比べ、変わったファイルだけ取り直す。新しい画面は、次に開いたときから使われる
 // - 電波が無ければ、残してあるもので開く
 
-const CACHE = 'lab-loader-v3';
+const CACHE = 'lab-loader-v4';
 const LIST = '__files.json';                    // 残してあるファイルの一覧（パス → GitHub の blob の sha）
 const VERSION = '__version.json';               // 端末にある画面の版（枝・木の sha・取った時刻）
 const WANT = ['app/web/', 'app/core/', 'app/vendor/', 'labkb/ui/'];

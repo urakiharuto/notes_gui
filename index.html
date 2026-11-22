@@ -101,7 +101,10 @@
     } else if (m.t === 'done') {
       stopWaiting();
       if (m.resetRef && get(KEY.ref) === ref && get(KEY.repo) === repo && get(KEY.api) === api) set(KEY.ref, '');
-      location.replace(app);
+      $('#status').textContent = m.changed
+        ? `画面のファイルを ${m.changed} 件取り直しました。`
+        : '画面のファイルはすでに最新です。';
+      setTimeout(() => location.replace(app), 2000);
     } else if (m.t === 'error') {
       stopWaiting();
       if (m.status === 401) setup('トークンが使えません（期限切れか、取り消されています）');
