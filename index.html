@@ -30,6 +30,8 @@
   <h1>研究室ノート</h1>
   <label for="token">GitHub のトークン</label>
   <input id="token" type="password" autocomplete="off" required>
+  <p class="note"><a href="https://github.com/settings/tokens/new?scopes=repo&amp;description=lab-notes" target="_blank" rel="noopener">トークンを作る</a>（classic、権限は repo）。<a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained トークンを作る</a>場合は、Repository access で記事のリポジトリを選び、Permissions の Contents を Read and write にします。</p>
+  <p class="note">fine-grained では、選んだリポジトリの記事だけが表示され、見せる相手は変えられません。招待は github.com で受け、そのリポジトリをトークンに選び足してください。</p>
   <label for="repo">研究室のリポジトリ</label>
   <input id="repo" placeholder="持ち主/名前" required>
   <p class="note">トークンはこの端末にだけ残ります。</p>
