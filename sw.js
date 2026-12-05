@@ -55,19 +55,27 @@ function update(m, progress) {
   if (running) {
     const active = running;
     if (active.source.repo === m.repo && active.source.ref === m.ref &&
-        active.source.api === m.api && active.source.token === m.token) return active.result;
+        active.source.api === m.api && active.source.token === m.token) {
+      active.listeners.add(progress);
+      if (active.last) progress(active.last);
+      return active.result;
+    }
     return active.result.catch(() => {}).then(() => update(m, progress));
   }
-  const result = run(m, progress).finally(() => { running = null; });
-  running = { source: m, result };
-  return result;
+  const listeners = new Set([progress]);
+  const active = { source: m, listeners, last: '', result: run(m, msg => {
+    active.last = msg;
+    for (const listener of listeners) listener(msg);
+  }).finally(() => { running = null; }) };
+  running = active;
+  return active.result;
 }
 
 /** @param {{token: string, repo: string, ref?: string, api?: string}} m @param {(msg: string) => void} progress */
 async function run(m, progress) {
   const api = (m.api || 'https://api.github.com').replace(/\/$/, '');
   const get = async (/** @type {string} */ p) => {
-    const res = await fetch(api + p, { cache: 'no-store', headers: {
+    const res = await fetch(api + p, { cache: 'no-store', signal: AbortSignal.timeout(8000), headers: {
       Accept: 'application/vnd.github+json', Authorization: `Bearer ${m.token}`, 'X-GitHub-Api-Version': '2022-11-28' } });
     if (!res.ok) {
       let message = String(res.status);
@@ -102,14 +110,30 @@ async function run(m, progress) {
   }
   if (!now['app/web/index.html']) throw new Error(`${m.repo} に画面のファイル（app/web/）がありません`);
   const todo = Object.keys(now).filter(p => old[p] !== now[p]);
-  let n = 0;
-  for (const p of todo) {
-    progress(`${++n}/${todo.length}`);
-    const b = await get(`/repos/${m.repo}/git/blobs/${now[p]}`);
-    const bytes = Uint8Array.from(atob(String(b.content).replace(/\s/g, '')), c => c.charCodeAt(0));
-    const ext = (p.match(/\.[^./]+$/) || [''])[0];
-    await cache.put(SRC + p, new Response(bytes, { headers: { 'Content-Type': TYPES[ext] || 'application/octet-stream' } }));
-  }
+  const responses = new Map();
+  let next = 0;
+  let failed = false;
+  if (todo.length) progress(`0/${todo.length}`);
+  const workers = Array.from({ length: Math.min(8, todo.length) }, async () => {
+    try {
+      while (!failed && next < todo.length) {
+        const p = todo[next++];
+        const bytes = await getBlob(get, `/repos/${m.repo}/git/blobs/${now[p]}`);
+        const ext = (p.match(/\.[^./]+$/) || [''])[0];
+        responses.set(p, new Response(bytes, { headers: { 'Content-Type': TYPES[ext] || 'application/octet-stream' } }));
+        progress(`${responses.size}/${todo.length}`);
+      }
+    } catch (err) {
+      failed = true;
+      throw err;
+    }
+  });
+  const results = await Promise.allSettled(workers);
+  for (const result of results) if (result.status === 'rejected') throw result.reason;
+  // 初回は、必要なファイルを揃えてから画面を開けるようにする。
+  const entry = 'app/web/index.html';
+  for (const [p, response] of responses) if (p !== entry) await cache.put(SRC + p, response);
+  if (responses.has(entry)) await cache.put(SRC + entry, responses.get(entry));
   for (const p of Object.keys(old)) if (!(p in now)) await cache.delete(SRC + p);
   await cache.put(SRC + LIST, new Response(JSON.stringify(now), { headers: { 'Content-Type': 'application/json' } }));
   // いま端末にある画面の版（設定に出す。更新が届いたかを確かめるため）
@@ -120,4 +144,19 @@ async function run(m, progress) {
     await cache.put(SRC + VERSION, new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json' } }));
   }
   return { changed, resetRef };
+}
+
+/** @param {(path: string) => Promise<any>} get @param {string} path */
+async function getBlob(get, path) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const b = await get(path);
+      return Uint8Array.from(atob(String(b.content).replace(/\s/g, '')), c => c.charCodeAt(0));
+    } catch (err) {
+      const transient = err.status === 408 || err.status >= 500 ||
+        err instanceof TypeError || err instanceof SyntaxError || err.name === 'TimeoutError';
+      if (!transient || attempt === 2) throw err;
+      await new Promise(resolve => setTimeout(resolve, 300 * 2 ** attempt));
+    }
+  }
 }
